@@ -4,6 +4,7 @@
 #   vault-bg-run.sh rss       # RSS 取得 → ローカル要約 → Inbox
 #   vault-bg-run.sh weekly    # 週次ヘルスダイジェスト
 #   vault-bg-run.sh hot-auto  # hot.md の自動ブロック更新
+#   vault-bg-run.sh daily-links  # 日記に「この日の作業」節を書く
 #
 # なぜこれが要るか(2026-07-26):
 # 同じジョブの起動が SessionStart フックと Templater(Obsidian)の2箇所に
@@ -40,13 +41,14 @@ done
 export VAULT_BG_DELAY
 
 job="${1:-}"
-[ -n "$job" ] || { echo "usage: vault-bg-run.sh [--delay N] <rss|weekly|hot-auto>" >&2; exit 64; }
+[ -n "$job" ] || { echo "usage: vault-bg-run.sh [--delay N] <rss|weekly|hot-auto|daily-links>" >&2; exit 64; }
 shift || true
 
 case "$job" in
   rss)      script="$SCRIPTS/vault-rss.py" ;;
   weekly)   script="$SCRIPTS/vault-weekly.py" ;;
   hot-auto) script="$SCRIPTS/vault-hot-auto.py" ;;
+  daily-links) script="$SCRIPTS/vault-daily-links.py" ;;
   *) echo "unknown job: $job" >&2; exit 64 ;;
 esac
 

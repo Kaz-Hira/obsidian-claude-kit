@@ -7,6 +7,12 @@ description: Interact with Obsidian vaults using the Obsidian CLI to read, creat
 
 Use the `obsidian` CLI to interact with a running Obsidian instance. Requires Obsidian to be open.
 
+> [!important] Obsidian_Vault を触るなら `run-obsidian-vault` スキルを使う
+> このページは CLI の**構文一般**。下の "Plugin development" の手順は素直な happy path で、
+> 実際には3つの罠を踏む — **エラーでも exit code が 0** / **キャンバスが再描画されないと
+> `dev:screenshot` が古いフレームを返す** / **`obsidian reload` は非同期なので直後の問い合わせが
+> 古いインスタンスを掴む**。この Vault では罠を塞いだ `run-obsidian-vault` の driver を使うこと。
+
 ## Command reference
 
 Run `obsidian help` to see all available commands. This is always up to date. Full docs: https://help.obsidian.md/cli

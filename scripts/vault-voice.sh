@@ -110,7 +110,7 @@ ts="$(date '+%Y-%m-%d %H:%M:%S')"
 } > "$note"
 
 if [ -n "$title" ]; then
-  echo "📥 Inbox に保存しました ($uid) — 要約付き「$title」"
+  echo "📥 Inbox に保存しました ($uid) — 要約付き「${title}」"
 else
   echo "📥 Inbox に保存しました ($uid)"
 fi

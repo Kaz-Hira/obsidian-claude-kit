@@ -42,13 +42,19 @@ DEFAULT_SOURCE = Path("~/dotfiles/.claude").expanduser()
 #   scripts/*.log              実行ログ
 #   skills/exam-digest         在学校のカリキュラム前提
 #   skills/new-project         個人のディレクトリ規約(~/dev, ~/TMCIT)前提
+#   skills/learning, commands/learn-*|lesson  学習の4段階。Study/ の科目運用と grok 前提が強い
+#   commands/nblm-*            NotebookLM 連携。Google Docs コネクタと Vault 固有の決定録が前提
+#   skills/synced              claude.ai からの同期物(生成物)
+#   hooks/herdr-agent-state.sh 外部ツール herdr が管理するファイル
+#   skills/obsidian-blog/references/voice.md  本人の手書きの文から作った声の基準。
+#                              本人の文章そのものが入るので出さない。kit 側の雛形を残す
 #   vault-search/vault.db      Vault 全文の埋め込み。中身が漏れる
 # ---------------------------------------------------------------------------
 MANIFEST: dict[str, list[str]] = {
     "commands": [
-        "anki.md", "daily.md", "dispatch.md", "hot.md", "lint.md",
-        "research.md", "save.md", "suggest-links.md", "triage.md",
-        "weekly-review.md",
+        "anki.md", "botsu.md", "daily.md", "dispatch.md", "drill.md", "hot.md",
+        "integrate.md", "lint.md", "refresh.md", "research.md", "retire.md", "revise.md",
+        "save.md", "suggest-links.md", "triage.md", "weekly-review.md",
     ],
     "hooks": [
         "git-guard.sh", "vault-dashboard.sh", "vault-folder-guard.sh",
@@ -57,10 +63,12 @@ MANIFEST: dict[str, list[str]] = {
     ],
     "hooks/lib": ["vault-common.sh", "vault-nudge.sh"],
     "scripts": [
-        "vault-anki.py", "vault-autotag.py", "vault-bg-run.sh",
-        "vault-hot-auto.py", "vault-lint.py", "vault-moc-audit.py",
-        "vault-rss.py", "vault-status.py", "vault-suggest-links.py",
-        "vault-voice.sh", "vault-weekly.py", "vault-zenn-sync.py",
+        "git-merge-fm-updated.py", "vault-anki.py", "vault-autotag.py",
+        "vault-bg-run.sh", "vault-daily-links.py", "vault-hot-auto.py",
+        "vault-lifecycle.py", "vault-lint.py", "vault-moc-audit.py",
+        "vault-rss.py", "vault-status.py", "vault-study-status.py",
+        "vault-suggest-links.py", "vault-voice.sh", "vault-weekly.py",
+        "vault-zenn-sync.py",
     ],
     "agents": [
         "code-reviewer.md", "fact-checker.md", "note-synthesizer.md",
@@ -72,12 +80,15 @@ MANIFEST: dict[str, list[str]] = {
 # ディレクトリごと持っていくスキル
 SKILLS = [
     "defuddle", "diagnosing-bugs", "moc-audit", "obsidian-bases",
-    "obsidian-blog", "obsidian-cli", "vault-automation", "voice", "vsearch",
+    "obsidian-blog", "obsidian-cli", "vault-automation", "vault-bulk-edit",
+    "voice", "vsearch",
 ]
 SKILL_EXCLUDE = {".DS_Store", "__pycache__"}
+# スキル内で個別に出さないファイル(skills/ からの相対パス)。kit 側に雛形を置いてよい
+SKILL_EXCLUDE_PATHS = {"obsidian-blog/references/voice.md"}
 
 HOME = str(Path.home())
-VAULT_ABS = f"{HOME}/Documents/Obsidian_Vault"
+VAULT_ABS = f"{HOME}/Obsidian_Vault"
 CLAUDE_ABS = f"{HOME}/.claude"
 DOTFILES_ABS = f"{HOME}/dotfiles"
 
@@ -129,10 +140,17 @@ def sub_python(text: str) -> str:
         text, n = re.subn(pat, rep, text)
         changed = changed or bool(n)
 
-    if not changed:
+    # Path() で包まれていない文字列リテラル(argparse の default など)は str のまま解決する
+    text, n_str = re.subn(rf'"{re.escape(VAULT_ABS)}"',
+                          'os.path.expanduser(os.environ.get("VAULT") or "~/Documents/Obsidian_Vault")',
+                          text)
+
+    if not changed and not n_str:
         return text
 
     text = ensure_import(text, "import os", r"^import os$")
+    if not changed:
+        return text
     text = ensure_import(text, "from pathlib import Path", r"^from pathlib import Path$")
     return inject_helper(text)
 
@@ -194,6 +212,8 @@ def iter_manifest(source: Path):
             if not src.is_file():
                 continue
             if any(part in SKILL_EXCLUDE for part in src.parts):
+                continue
+            if f"{skill}/{src.relative_to(root)}" in SKILL_EXCLUDE_PATHS:
                 continue
             yield src, REPO / "skills" / skill / src.relative_to(root)
 

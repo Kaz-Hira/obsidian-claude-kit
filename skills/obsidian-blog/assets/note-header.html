@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>note 見出し画像</title>
+<!--
+  note の見出し画像(1280×670)のテンプレート。文字は URL のクエリで差し替える。
+    label   … 上の小さな札(例: 2026年版 学生の年収の壁)
+    from    … 古い数字(取り消し線で薄く出す。空なら出さない)
+    to      … 新しい数字(一番大きく出す)
+    caption … 数字の下の一文
+    foot    … 下の補足(条件など)
+    theme   … 配色。省略 = 白・黒・赤 / yellow = 黄・黒 / navy = 紺・白・黄
+  書き出し:
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars \
+      --window-size=1280,670 --screenshot=out.png "file://…/note-header.html?label=…&from=…&to=…"
+  文字は中央に寄せる(表示される場所によっては端が切れる)。
+-->
+<style>
+  /* 配色は ?theme= で切り替える。生成り+青緑は Claude っぽく見えるので使わない(2026-10-07 本人指摘) */
+  :root { --bg: #ffffff; --ink: #111111; --dim: #a3a3a3; --accent: #d7261e; --sub: #555555; --bar: #111111; --labelbg: transparent; --labelink: #111111; }
+  body.theme-yellow { --bg: #ffd500; --ink: #111111; --dim: #6b5a00; --accent: #111111; --sub: #3d3300; --bar: #111111; --labelbg: #111111; --labelink: #ffd500; }
+  body.theme-navy { --bg: #12213f; --ink: #ffffff; --dim: #7d8aa6; --accent: #ffd23f; --sub: #b9c3d8; --bar: #ffd23f; --labelbg: transparent; --labelink: #ffffff; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1280px; height: 670px; overflow: hidden; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    position: relative;
+  }
+  .label {
+    font-size: 30px; font-weight: 600; letter-spacing: 0.04em;
+    padding: 10px 26px; border: 2px solid var(--labelink); border-radius: 999px;
+    background: var(--labelbg); color: var(--labelink);
+    margin-bottom: 44px;
+  }
+  .nums { display: flex; align-items: baseline; gap: 40px; }
+  .from { font-size: 84px; font-weight: 700; color: var(--dim); position: relative; }
+  /* 取り消し線は1本の線を重ねる(text-decoration だと「万円」の小さい字で線の高さがずれる) */
+  .from::after {
+    content: ""; position: absolute; left: -6px; right: -6px; top: 52%;
+    height: 6px; background: var(--dim); transform: rotate(-4deg);
+  }
+  .arrow { font-size: 72px; font-weight: 300; color: var(--dim); }
+  .to { font-size: 168px; font-weight: 800; color: var(--accent); letter-spacing: -0.02em; line-height: 1; }
+  .to small { font-size: 0.42em; font-weight: 700; margin-left: 6px; }
+  .from small { font-size: 0.6em; }
+  .caption { font-size: 44px; font-weight: 700; margin-top: 40px; }
+  .foot {
+    position: absolute; left: 0; right: 0; bottom: 36px; text-align: center;
+    font-size: 24px; color: var(--sub); letter-spacing: 0.02em;
+  }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 14px; background: var(--bar); }
+</style>
+</head>
+<body>
+  <div class="bar"></div>
+  <div class="label" id="label"></div>
+  <div class="nums">
+    <div class="from" id="from"></div>
+    <div class="arrow" id="arrow">→</div>
+    <div class="to" id="to"></div>
+  </div>
+  <div class="caption" id="caption"></div>
+  <div class="foot" id="foot"></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  if (q.get("theme")) document.body.classList.add("theme-" + q.get("theme"));
+  // 「150万円」の「万円」だけ小さくする(数字を主役にする)
+  const num = s => s.replace(/^([\d.,]+)(.*)$/, (_, n, u) => u ? `${n}<small>${u}</small>` : n);
+  const set = (id, v, html) => { const el = document.getElementById(id); if (!v) { el.style.display = "none"; return; } el[html ? "innerHTML" : "textContent"] = html ? num(v) : v; };
+  set("label", q.get("label"));
+  set("from", q.get("from"), true);
+  set("to", q.get("to"), true);
+  set("caption", q.get("caption"));
+  set("foot", q.get("foot"));
+  if (!q.get("from")) document.getElementById("arrow").style.display = "none";
+</script>
+</body>
+</html>

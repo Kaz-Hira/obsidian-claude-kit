@@ -49,6 +49,13 @@ if [ -f "$SCRIPTS/vault-hot-auto.py" ]; then
   "$SCRIPTS/vault-bg-run.sh" hot-auto >/dev/null 2>&1 || true
 fi
 
+# --- 1b. 日記の「この日の作業」節(無言) ---------------------------------
+# 直近7日の既存の日記に、その日のコミットと触ったノートへのリンクを書く。
+# 日記が無い日は作らない。変化が無ければ書かない(vault-daily-links.py 側で判定)。
+if [ -f "$SCRIPTS/vault-daily-links.py" ]; then
+  "$SCRIPTS/vault-bg-run.sh" daily-links >/dev/null 2>&1 || true
+fi
+
 # --- 材料を集める -----------------------------------------------------------
 vault_n=$(cd "$vault_real" && git status --porcelain 2>/dev/null | grep -c . || echo 0)
 dot_n=$(cd "$DOTFILES" 2>/dev/null && git status --porcelain 2>/dev/null | grep -c . || echo 0)

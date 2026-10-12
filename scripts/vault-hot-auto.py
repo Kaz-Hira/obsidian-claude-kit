@@ -43,7 +43,7 @@ DOTFILES = _envpath("DOTFILES", "~/dotfiles")
 HOT = VAULT / "hot.md"
 START = "<!-- hot:auto:start -->"
 END = "<!-- hot:auto:end -->"
-MAX_ITEMS = 8
+MAX_ITEMS = 4
 SINCE = "3 days ago"
 
 

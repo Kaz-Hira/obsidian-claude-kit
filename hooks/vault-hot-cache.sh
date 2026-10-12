@@ -24,7 +24,10 @@ esac
 
 [ -f "$HOT" ] || exit 0
 
-jq -nc --rawfile hot "$HOT" '{
+# frontmatter と運用ルールの前置きは毎回同じなので注入しない。「## 最終更新」以降だけ渡す
+body=$(awk 'f||/^## 最終更新/{f=1;print}' "$HOT")
+[ -z "$body" ] && body=$(cat "$HOT")
+jq -nc --arg hot "$body" '{
   hookSpecificOutput: {
     hookEventName: "SessionStart",
     additionalContext: (

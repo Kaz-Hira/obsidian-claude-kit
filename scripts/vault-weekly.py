@@ -46,6 +46,7 @@ UV = "/opt/homebrew/bin/uv"
 CCUSAGE = "/opt/homebrew/bin/ccusage"
 INBOX_STALE_DAYS = 7
 KANBAN_STALE_DAYS = 14   # 下書き/推敲がこの日数動かなければ「詰まり」として出す
+INBOX_PERMANENT = {"クイックキャプチャ.md"}   # 常設バッファ。滞留判定の対象外
 LIFECYCLE_PICK = 2       # 要更新・淘汰候補から毎週差し出す件数(総量でなく順番待ち)
 AI_LIMIT = 8            # 接続提案・タグ提案の対象上限(gpt-oss は遅いので抑える)
 START = "<!-- vault-weekly:start -->"
@@ -81,18 +82,25 @@ def lint_summary() -> str:
 def git_week() -> tuple[list[str], list[str]]:
     """今週 追加/変更されたノート(.md のみ、daily と添付は除く)。"""
     since = "7 days ago"
-    added = sh(["git", "-C", str(VAULT), "log", f"--since={since}",
-                "--diff-filter=A", "--name-only", "--pretty=format:"])
-    changed = sh(["git", "-C", str(VAULT), "log", f"--since={since}",
-                  "--diff-filter=M", "--name-only", "--pretty=format:"])
+    # core.quotepath=false は必須。既定(true)だと git が非ASCIIパスを
+    # "Blog/\343\203..." とクォートして返し、endswith(".md") が偽になって
+    # 日本語ファイル名のノートが丸ごと落ちる(2026-08-19: 実測 4件/16件)。
+    base = ["git", "-C", str(VAULT), "-c", "core.quotepath=false", "log",
+            f"--since={since}", "--name-only", "--pretty=format:"]
+    added = sh(base + ["--diff-filter=A"])
+    changed = sh(base + ["--diff-filter=M"])
 
     skip = ("daily/", ".trash/", "template/", "attachments/")
 
     def notes(raw: str) -> list[str]:
         seen = []
         for f in raw.splitlines():
-            if f.endswith(".md") and not f.startswith(skip) and f not in seen:
-                seen.append(f)
+            if not f.endswith(".md") or f.startswith(skip) or f in seen:
+                continue
+            # 破棄済みのノートを [[…]] で出すとリンク切れを毎週作る。
+            if not (VAULT / f).exists():
+                continue
+            seen.append(f)
         return seen
 
     return notes(added), notes(changed)
@@ -105,6 +113,10 @@ def inbox_stale() -> list[str]:
     inbox = VAULT / "Inbox"
     if inbox.is_dir():
         for p in sorted(inbox.glob("*.md")):
+            # 常設バッファは「溜める場所」という設計なので滞留ではない。
+            # 毎週これを滞留として出すのは誤検出で、警報疲れの元(2026-08-19)。
+            if p.name in INBOX_PERMANENT:
+                continue
             if p.stat().st_mtime < cutoff:
                 out.append(p.name)
     return out
@@ -427,11 +439,10 @@ def render_weekly_template(year: int, week: int) -> str:
         f"#### << [[{prev_y}-W{prev_w:02d}|Last week]] | [[{next_y}-W{next_w:02d}|Next week]] >>", "",
         f"今年の残り週数：{weeks_left}週", "",
         "## 週次レビューチェックリスト", "",
-        "- [ ] トリガーリストを見ながら気になっていることを殴り書き",
-        "- [ ] 日記を読みながら今週の発見を箇条書きする",
-        "- [ ] 来週の目標を箇条書きする",
-        "- [ ] 来週の目標をタスク化してcalendarに入れる",
-        "- [ ] 来週のスケジュール", "",
+        # 2026-10-03: GTD 5項目 → 消費3項目。6週チェック0/30で、5項目は回っていなかった
+        "- [ ] `/drill` 10問(下のダイジェストの期限切れ枚数を減らす)",
+        "- [ ] `/refresh` 1件(ダイジェストの 🔧 候補から1つ)",
+        "- [ ] 統合1件(重複・肥大ノートを1つ減らす。決定済みは決定録へ切り出す)", "",
         "## 気になっていること・悩み", "", "-", "",
         "## 今週の発見", "", "-", "",
         "## 来週の目標", "", "-", "",

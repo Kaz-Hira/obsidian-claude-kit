@@ -72,6 +72,67 @@ def _git_count(repo: Path) -> int:
     return len([ln for ln in p.stdout.splitlines() if ln.strip()])
 
 
+def _git_age(repo: Path) -> dict:
+    """未コミットの「古さ」と、main に入っていないブランチ数。
+
+    背景(2026-10-03 の実測): 件数の通知(Stop フック・statusline)はあったのに、
+    最古 9/19 の未コミットが2週間、7/29〜8/7 の未マージブランチ11本が2か月放置された。
+    件数は常時20〜30件あるので変化が見えない。「main に入るまでが完了」を守るには
+    【どれだけ古いか】を見る必要がある。
+
+    oldest_days は未コミットファイルの最小 mtime。後から触り直したファイルは若く
+    見える(過小評価側に倒れる)ので、誤って騒ぐことはない。
+
+    追記(2026-10-12): 本数だけでは「昨日切った1本」と「2か月放置の11本」の区別が
+    つかないので、未マージブランチの最終コミットの古さ(unmerged_oldest_days)と
+    worktree の本数(main 以外)も返す。
+    """
+    out = {"oldest_days": 0, "unmerged_branches": 0, "unmerged_oldest_days": 0,
+           "worktrees": 0}
+    try:
+        p = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "-z", "-uall"],
+                           capture_output=True, text=True, timeout=10, check=False)
+        b = subprocess.run(["git", "-C", str(repo), "branch", "--no-merged", "main",
+                            "--format=%(refname:short) %(committerdate:unix)"],
+                           capture_output=True, text=True, timeout=10, check=False)
+        w = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+                           capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"  ! git 実行不可 {repo.name}: {type(e).__name__}", file=sys.stderr)
+        return out
+    if p.returncode == 0:
+        mtimes = []
+        entries = p.stdout.split("\0")
+        i = 0
+        while i < len(entries):
+            e = entries[i]
+            i += 1
+            if len(e) < 4:
+                continue
+            code, path = e[:2], e[3:]
+            if code[0] in "RC":
+                i += 1  # リネーム元のパスが続くので読み飛ばす
+            with contextlib.suppress(OSError):
+                mtimes.append((repo / path).stat().st_mtime)
+        if mtimes:
+            out["oldest_days"] = int((time.time() - min(mtimes)) // 86400)
+    if b.returncode == 0:
+        stamps = []
+        for ln in b.stdout.splitlines():
+            if not ln.strip():
+                continue
+            out["unmerged_branches"] += 1
+            with contextlib.suppress(ValueError, IndexError):
+                stamps.append(int(ln.rsplit(" ", 1)[1]))
+        if stamps:
+            out["unmerged_oldest_days"] = int((time.time() - min(stamps)) // 86400)
+    if w.returncode == 0:
+        # 先頭の1つはメインの作業ツリー自身なので引く
+        n = sum(1 for ln in w.stdout.splitlines() if ln.startswith("worktree "))
+        out["worktrees"] = max(n - 1, 0)
+    return out
+
+
 def _inbox() -> dict:
     d = VAULT / "Inbox"
     if not d.is_dir():
@@ -105,6 +166,60 @@ def _jobs() -> dict:
         e["last"] = rec.get("ts", "")
         e["tail"] = rec.get("tail", "")
     return jobs
+
+
+# ジョブごとの「成功が来ていなければおかしい」条件。
+#   (成功が途絶えて何日で疑うか, その間に Vault が使われた証拠の種類)
+# 証拠は日誌(daily/diary/YYYY-MM-DD.md)の有無で取る。Vault を開かなかった日に
+# ジョブが走らないのは正常なので、【使われていたのに成功していない】ときだけ数える。
+#   rss          … 日誌がある日の SessionStart で走る
+#   hot-auto / daily-links … Vault での Stop ごとに走る(日誌を Vault 利用の代理にする)
+#   weekly       … 週次ノートがあるか金・土の SessionStart で走る
+JOB_EXPECT = {
+    "rss": (3, "diary"),
+    "hot-auto": (3, "diary"),
+    "daily-links": (3, "diary"),
+    "weekly": (9, "fri_sat"),
+}
+
+
+def _stale_jobs(today: dt.date | None = None) -> dict:
+    """成功スタンプが途絶えたジョブ(サイレント死)を返す。{job: 最終成功からの日数}
+
+    背景(2026-10-12): 失敗は .vault-failures.jsonl に残るのでダッシュボードに出るが、
+    【起動すらされない】死に方(フックの登録漏れ、トリガー条件のバグ、allowlist 漏れで
+    SessionStart が無言で落ちる)は失敗記録を残さない。失敗ログを見る側だけでは
+    「黙って死ぬ」を検出できないので、成功スタンプの側からも見る。
+
+    スタンプが無いジョブは判定しない(初回導入直後に騒がないため)。
+    今日の日誌は数えない(セッション開始直後でまだ走っていないだけ、を避ける)。
+    """
+    today = today or dt.date.today()
+    diary_dir = VAULT / "daily" / "diary"
+    days: list[dt.date] = []
+    if diary_dir.is_dir():
+        for p in diary_dir.glob("*.md"):
+            with contextlib.suppress(ValueError):
+                days.append(dt.date.fromisoformat(p.stem))
+    out: dict[str, int] = {}
+    for job, (max_days, kind) in JOB_EXPECT.items():
+        stamp = SCRIPTS / f".vault-{job}-stamp"
+        try:
+            last = dt.date.fromtimestamp(int(stamp.read_text().strip()))
+        except (OSError, ValueError):
+            continue
+        age = (today - last).days
+        if age < max_days:
+            continue
+        used = [d for d in days if last < d < today]
+        if kind == "fri_sat":
+            used = [d for d in used if d.weekday() in (4, 5)]
+            need = 1
+        else:
+            need = 2
+        if len(used) >= need:
+            out[job] = age
+    return out
 
 
 def _root_junk() -> list[str]:
@@ -209,10 +324,12 @@ def build() -> dict:
         },
         "inbox": _inbox(),
         "git": {"vault": _git_count(VAULT), "dotfiles": _git_count(DOTFILES)},
+        "git_age": _git_age(VAULT),
         "hot": {"manual_age_days": _hot_age_days()},
         "weekly": _weekly(),
         "root_junk": _root_junk(),
         "jobs": _jobs(),
+        "stale_jobs": _stale_jobs(),
         "triage_days_ago": _triage_days(),
         "study": _study(),
     }

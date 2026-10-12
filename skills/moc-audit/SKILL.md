@@ -10,19 +10,29 @@ description: >-
 
 # moc-audit: MOCメンバーシップ網羅性チェック
 
-`~/.claude/scripts/vault-moc-audit.py` を実行し、Reference/System/Study(専用MOCを
-持つ3フォルダ)のノートのうち、`MOC/*.md` のどれからもリンクされていないものを
-一覧する。読み取り専用。ノート・MOCファイルは一切書き換えない。
+`~/.claude/scripts/vault-moc-audit.py` を実行し、Reference/System/Study/Blog/Projects/Memo
+のノートのうち、どのハブからもリンクされていないものを一覧する。読み取り専用。
+ノート・MOCファイルは一切書き換えない。
+
+ハブとして数えるもの(AI に常時渡す骨格層から辿れるか、の基準):
+- `MOC/*.md` と `Home.md`(全フォルダ)
+- `Blog/ブログ管理.md`(カンバン。Blog のノートにだけ効く)
+- タグで集約する `.base`: `bots` → ボツ図鑑.base、`decision` → 決定録.base
+- daily / Inbox と `ai: false` のノートは対象外(載らなくて正しい)
 
 ## 手順
 
 1. `python3 ~/.claude/scripts/vault-moc-audit.py` を実行する
-   (特定フォルダだけ見たい場合は `--folder Study` のように絞れる)
+   (特定フォルダだけ見たい場合は `--folder Memo` のように絞れる)
 2. 出力された「MOC未収録」一覧をそのままユーザーに提示する
 3. 件数が多い場合(目安20件超)は、タグ別に集計してどのMOCセクションに追記漏れが
    集中しているかを一言添える(判断はしない、集計のみ)
 4. リンク切れ自体はこのスクリプトの対象外(`/lint` が既に検出済み)なので、
    「MOC未収録」と「リンク切れ」を混同しないこと
+5. `vault-bulk-edit` の `verify.py` が出す `unreachable` とも混同しないこと。
+   **軸が違う** — こちらは「MOC から**直接**リンクされているか」、あちらは
+   「MOC/Home から**経路として**到達できるか(推移的)」。直接リンクが無くても
+   他ノート経由で到達できるノートは、こちらでは検出されあちらでは検出されない
 
 ## 対処の選択肢(ユーザーに委ねる、勝手に実行しない)
 

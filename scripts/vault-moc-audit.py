@@ -5,9 +5,9 @@
 行うが、「MOC/*.md のどれからもリンクされていない」かどうかは見ていない
 (他の通常ノートからリンクされていれば孤立とは判定されないため)。
 
-このスクリプトは Reference/System/Study(専用MOCを持つ3フォルダ)のノートに
-絞り、MOC/*.md 全体からのリンク集合と突き合わせて「タグはあるがどのMOCにも
-載っていないノート」を洗い出す。リンク切れ自体は /lint が既に検出するため
+このスクリプトは Reference/System/Study/Blog/Projects/Memo のノートを、
+「ハブ」(MOC/*.md と Home.md、Blog だけはブログ管理カンバンも)からのリンク集合と
+突き合わせ、どのハブにも載っていないノートを洗い出す。リンク切れ自体は /lint が既に検出するため
 ここでは扱わない。読み取り専用。ファイルは一切変更しない。依存パッケージなし。
 """
 
@@ -28,9 +28,25 @@ def _envpath(var: str, default: str) -> Path:
 VAULT = _envpath("VAULT", "~/Documents/Obsidian_Vault")
 SKIP_DIRS = {".obsidian", ".trash", ".grok", ".claude", "template"}
 
-# 専用MOCを持つフォルダのみ対象。Memo/Blog は MOC.md 自身の Dataview
-# クエリ(「まだどのMOCにも繋がっていないノート」)で既にカバーされている
-TARGET_FOLDERS = {"Reference", "System", "Study"}
+# 対象フォルダ。daily(日記)と Inbox(未仕分け)は MOC に載らなくて正しいので外す。
+#
+# 背景(2026-10-12): 以前は専用MOCを持つ Reference/System/Study の3つだけだった。
+# Memo/Blog は MOC.md の Dataview(「まだどのMOCにも繋がっていないノート」)で
+# 見える、という理由で外していたが、Dataview は Obsidian で開いたときにしか評価
+# されない。AI に常時渡す文脈は「MOC + Home + 方針」の骨格だけなので、骨格から
+# 辿れないノートは AI から見て存在しないのと同じ。それを機械的に検出できるよう
+# Blog/Projects/Memo も対象に入れた。
+TARGET_FOLDERS = {"Reference", "System", "Study", "Blog", "Projects", "Memo"}
+
+# MOC/*.md 以外でハブとして数えるノート。
+#   Home.md は骨格層そのもの(AIコンテキスト.md 参照)なので全フォルダに効く。
+#   ブログ管理カンバンは Blog の運用の正本なので、Blog のノートにだけ効かせる。
+GLOBAL_HUBS = ["Home.md"]
+FOLDER_HUBS = {"Blog": ["Blog/ブログ管理.md"]}
+
+# リンクでなくタグで集約するハブ(.base はタグのクエリなのでリンクを持たない)。
+# このタグを持つノートは、対応する .base が存在すれば収録済みとみなす。
+TAG_HUBS = {"bots": "MOC/ボツ図鑑.base", "decision": "MOC/決定録.base"}
 
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
@@ -145,19 +161,39 @@ def analyze(folder: str | None = None) -> dict:
     folders = {folder} if folder else TARGET_FOLDERS
 
     mocs = [n for n in notes if n.folder == "MOC"]
-    moc_linked: set[str] = set()
-    for m in mocs:
-        for target in m.links:
-            resolved = idx.get(target)
-            moc_linked.add(resolved.stem if resolved else target)
+    by_rel = {str(n.rel): n for n in notes}
+
+    def linked_from(hubs: list[Note]) -> set[str]:
+        out: set[str] = set()
+        for m in hubs:
+            for target in m.links:
+                resolved = idx.get(target)
+                out.add(resolved.stem if resolved else target)
+        return out
+
+    global_hubs = mocs + [by_rel[h] for h in GLOBAL_HUBS if h in by_rel]
+    moc_linked = linked_from(global_hubs)
+    folder_linked = {
+        f: linked_from([by_rel[h] for h in hs if h in by_rel])
+        for f, hs in FOLDER_HUBS.items()
+    }
+    live_tag_hubs = {t for t, base in TAG_HUBS.items() if (VAULT / base).exists()}
+    hub_paths = set(GLOBAL_HUBS) | {h for hs in FOLDER_HUBS.values() for h in hs}
+
+    def covered(n: Note) -> bool:
+        if n.stem in moc_linked or n.stem in folder_linked.get(n.folder, set()):
+            return True
+        tags = {t.lstrip("#") for t in n.tags}
+        return bool(tags & live_tag_hubs)
 
     targets = [
         n
         for n in notes
         if n.folder in folders and not n.is_structural and n.folder != "MOC"
+        and str(n.rel) not in hub_paths
     ]
 
-    uncovered = [n for n in targets if n.stem not in moc_linked]
+    uncovered = [n for n in targets if not covered(n)]
     uncovered.sort(key=lambda n: str(n.rel))
 
     by_folder: dict[str, int] = {}
@@ -174,7 +210,7 @@ def main() -> int:
     ap.add_argument(
         "--folder",
         choices=sorted(TARGET_FOLDERS),
-        help="このフォルダだけ検査する(省略時は Reference/System/Study 全部)",
+        help="このフォルダだけ検査する(省略時は対象フォルダ全部)",
     )
     args = ap.parse_args()
 

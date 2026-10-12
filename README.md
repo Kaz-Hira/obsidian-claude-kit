@@ -5,9 +5,9 @@
 ![platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)
 
 **Obsidian Vault を Claude Code で運用するための、実際に毎日動いている一式。**
-スラッシュコマンド10 / フック9 / スキル9 / サブエージェント5 / スクリプト12。
+スラッシュコマンド16 / フック9 / スキル10 / サブエージェント5 / スクリプト16。
 
-デモ用に書き起こしたものではなく、個人の Vault(ノート約180本)で回している設定を
+デモ用に書き起こしたものではなく、個人の Vault(ノート約290本)で回している設定を
 そのまま公開用にサニタイズしたものです。同期は [`tools/sync-from-source.py`](tools/sync-from-source.py) が行い、
 個人パスの置換漏れが1つでもあれば異常終了します。
 
@@ -85,29 +85,39 @@ PostToolUse フックがファイル編集の**直後**に自動で走る。
 | `/weekly-review` | 週次ノートを開き、健全性・統合候補・構造レビュー・Inbox 消費を一括で |
 | `/suggest-links` | 孤立ノートに、意味の近い既存ノートへのリンク候補を出す |
 | `/research` | テーマを Web リサーチし、出典付きで Inbox ノート化する |
+| `/revise` | 調べたノートを、対象の版の変化に合わせて改訂する(改訂履歴つき) |
 | `/hot` | ホットキャッシュ(`hot.md`)を今のセッションの内容で書き換える |
 | `/daily` | デイリーノートを生成する(Google カレンダーの予定を差し込む) |
 | `/anki` | `Study/` のノートから Anki デッキ(.apkg)を作る |
 | `/dispatch` | 中規模タスクを分解し、複数の LLM に割り当てて並列実行→統合する |
+| `/refresh` | 使われているのに古びたノートを、実測と突き合わせて更新する |
+| `/retire` | 誰にも使われず古びたノートを、統合・昇格・恒久化・破棄に振り分ける |
+| `/drill` | 期限切れの Anki カードをターミナルで出題する(作ったカードを思い出す側) |
+| `/botsu` | 捨てた試作・設計案・空振りした検証を、ボツ図鑑に1件300字で残す |
+| `/integrate` | worktree に溜まった未統合ブランチを、衝突の少ない順に main へ合流させる |
+
+`/refresh` `/retire` は `vault-lifecycle.py` が出す候補を3〜5枚ずつ処理します。
+鮮度は frontmatter の `updated:` では測りません(一括コミットで全ノートが同じ時刻になるため)。
+10ファイルを超えるコミットを「掃き寄せ」として除き、被リンクと MOC 収録で「使われているか」を代用します。
 
 ### フック
 
 | イベント | フック | すること |
 |---|---|---|
 | SessionStart | `vault-hot-cache.sh` | `hot.md` を文脈に注入(報告しない) |
-| SessionStart | `vault-dashboard.sh` | 滞留・失敗ジョブを最大3行で通知 |
+| SessionStart | `vault-dashboard.sh` | 滞留・失敗ジョブ・成功が途絶えたジョブ・古い未統合ブランチを、悪化したときだけ最大3行で通知 |
 | SessionStart | `vault-rss-lazy.sh` | RSS 収集をバックグラウンドで起動 |
 | SessionStart | `vault-weekly-lazy.sh` | 金・土に週次ノートを用意 |
 | PostToolUse | `vault-lint-posttool.sh` | 編集直後に lint |
 | PostToolUse | `vault-suggest-links-newfile.sh` | 新規ノートにリンク候補を出す |
 | PreToolUse | `vault-folder-guard.sh` | 規約外の場所への書き込みを止める |
 | PreToolUse | `git-guard.sh` | 破壊的な git 操作(force push / reset --hard)を止める |
-| Stop | `vault-stop.sh` | ホットキャッシュの更新を促す |
+| Stop | `vault-stop.sh` | `hot.md` の自動層を作り直し、日記に「この日の作業」を書き、必要なときだけ更新を促す |
 
 ### サブエージェントとスキル
 
 - **agents** — `note-synthesizer`(重複・分散したノートの統合候補)、`vault-structure-reviewer`(配置とタグの妥当性)、`fact-checker`(公開前の裏取り)、`code-reviewer`、`security-reviewer`
-- **skills** — `vsearch`(意味で検索する。sqlite-vec + embeddinggemma)、`defuddle`(記事本文だけ抽出してクリップ)、`obsidian-blog`(執筆・推敲)、`voice`(音声をノート化)、`moc-audit`(MOC の抜け漏れ)、`vault-automation`(フックを自作するときの型)ほか
+- **skills** — `vsearch`(意味で検索する。sqlite-vec + embeddinggemma)、`defuddle`(記事本文だけ抽出してクリップ)、`obsidian-blog`(執筆・推敲)、`voice`(音声をノート化)、`moc-audit`(MOC の抜け漏れ。Reference/System/Study/Blog/Projects/Memo)、`vault-automation`(フックを自作するときの型)、`vault-bulk-edit`(リンクを壊さない一括リネーム・タグ整理)ほか
 
 ### Vault から Zenn へ公開する
 
@@ -163,6 +173,19 @@ cp -R ~/.claude/backups/kit-<日時>/. ~/.claude/
 雛形と考え方は [`docs/vault-conventions.md`](docs/vault-conventions.md) にあります。
 **ここを書かないと `/save` も `/triage` も置き場所を判断できません。**
 
+**任意: `updated:` だけの衝突を自動で解く。** pre-commit で `updated:` を書き換える運用だと、
+ブランチを分けたときの衝突の大半が `updated:` 行だけになります。Vault のリポジトリで次を設定すると、
+両側とも `updated:` 行だけのハンクは新しい方を採り、中身のある衝突は人間に返します。
+
+```bash
+git -C ~/Documents/YourVault config merge.fm-updated.driver \
+  "python3 ~/.claude/scripts/git-merge-fm-updated.py %O %A %B %L %P"
+echo '*.md merge=fm-updated' >> ~/Documents/YourVault/.gitattributes
+```
+
+**`obsidian-blog` の声の基準について。** 推敲の4段目は `references/voice.md`(本人が手で書いた文章から作る声の基準)を使います。
+作者の版は本人の文章そのものなので同梱せず、雛形だけを置いています。自分の日記やメモから埋めてください。
+
 ### 前提
 
 | | 必須 | 用途 |
@@ -177,7 +200,7 @@ cp -R ~/.claude/backups/kit-<日時>/. ~/.claude/
 △ は該当機能を使うときだけ。無くても他は動きます。
 
 **動作確認環境** — macOS 15.6 (Apple Silicon, M4) / Python 3.12 と 3.14 / Claude Code 2.x。
-Vault はノート約180本、フックは日常的に稼働しています。Intel Mac と Linux は未確認です。
+Vault はノート約290本、フックは日常的に稼働しています。Intel Mac と Linux は未確認です。
 
 ## 設計上の判断
 

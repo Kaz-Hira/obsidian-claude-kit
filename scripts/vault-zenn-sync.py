@@ -89,6 +89,9 @@ def validate(zenn_meta: dict, title: str, path: Path) -> list[str]:
     emoji = zenn_meta.get("emoji")
     if not emoji:
         errors.append("zenn.emoji が無い")
+    elif "\ufe0f" in str(emoji):
+        # 2026-10-03: 🗂️(U+1F5C2 + U+FE0F)の記事2本が Zenn のデプロイで黙って弾かれた
+        errors.append(f"zenn.emoji '{emoji}' に異体字セレクタ(U+FE0F)が付いている。Zenn に弾かれるので1文字で表せる絵文字にする")
 
     typ = zenn_meta.get("type", "tech")
     if typ not in VALID_TYPES:

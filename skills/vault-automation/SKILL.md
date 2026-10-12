@@ -1,16 +1,10 @@
 ---
 name: vault-automation
 description: >-
-  Obsidian Vault の自動化(SessionStart/Stop/PreToolUse/PostToolUse フック、
-  バックグラウンドジョブ、vault-*.py スクリプト、週次ダイジェストの節、通知の追加)
-  を新しく作る・直す・拡張するときに使う。この Vault で既に確立した部品
-  (vault_scope_check / vault_python / vault_bg_run / nudge 抑制 / マーカー冪等置換)
-  を再利用させ、過去に実際に踏んだ失敗(成功前にスタンプを進めてサイレント死、
-  絶対パスで PATH を無効化、起動処理の二重コピー、無条件通知による警報疲れ)を
-  繰り返させない。ユーザーが「フックを追加したい」「セッション開始時に〜させたい」
-  「終了時に〜させたい」「Vault のスクリプトを直す」「週次ダイジェストに〜を出したい」
-  「自動で〜するようにして」と言ったとき、また `~/.claude/hooks/` や
-  `~/.claude/scripts/vault-*` を編集するときは、明示的に頼まれなくても使うこと。
+  Obsidian Vault の自動化(フック・バックグラウンドジョブ・vault-*.py・週次ダイジェスト・通知)を
+  作る・直す・拡張するときに使い、既存部品の再利用と過去の失敗の回避をさせる。
+  「フックを追加したい」「セッション開始時/終了時に〜させたい」「自動で〜するようにして」、
+  また `~/.claude/hooks/` や `~/.claude/scripts/vault-*` を編集するときは頼まれなくても使う。
 ---
 
 # Vault 自動化の作法
@@ -25,6 +19,7 @@ description: >-
 ## まず読む
 
 - 部品の一覧と設計判断 → Vault の `System/Claude CodeとVault連携運用.md`
+- 過去の事故分析・改修の経緯 → Vault の `System/Vault自動化の改修録.md`
 - 使う側の視点 → `System/コマンド早見表.md`
 - 詳しいコード例と落とし穴 → `references/patterns.md`(**書き始める前に読む**)
 

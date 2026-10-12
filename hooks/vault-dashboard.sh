@@ -75,6 +75,23 @@ else
   nudge_reset "jobs"
 fi
 
+# 1.5 黙って止まったジョブ(成功が途絶えたのに失敗記録も無い)
+# 背景(2026-10-12): 上の行は vault_bg_run が書いた失敗記録しか見ない。起動すら
+# されない死に方(登録漏れ・トリガー条件のバグ・allowlist 漏れ)は記録を残さないので、
+# 成功スタンプの側から見る。判定は vault-status.py の _stale_jobs()。
+# 平時 0 になるか: なる。Vault を開かなかった日は数えないので、旅行で空けても鳴らない。
+stale=$(printf '%s' "$status" | jq -r '(.stale_jobs // {}) | to_entries[] | "\(.key) \(.value)日"' 2>/dev/null)
+if [ -n "$stale" ]; then
+  n=$(printf '%s\n' "$stale" | wc -l | tr -d ' ')
+  names=$(printf '%s\n' "$stale" | paste -sd, -)
+  if nudge_should_emit "jobs_stale" "$n" 1 1; then
+    add "⚠️ 成功が途絶えたジョブ: ${names}(失敗記録なし=起動されていない可能性)→ フックの登録と \`$SCRIPTS/vault-bg-run.sh <job>\` の手動実行で確認"
+    nudge_record "jobs_stale" "$n"
+  fi
+else
+  nudge_reset "jobs_stale"
+fi
+
 # --- 2. 想起の停滞 ---------------------------------------------------------
 # ここだけは「家事」ではなく本来の目的なので、Inbox より上に置く。
 #
@@ -108,6 +125,38 @@ if [ "$inbox_total" -ge 10 ] || [ "$inbox_rss" -ge 5 ] || [ "$triage_days" -ge 7
   fi
 else
   nudge_reset "inbox"
+fi
+
+# --- 3.5 コミットされないまま古びた作業 --------------------------------------
+# 件数は Stop フックと statusline が見ている。ここは【古さ】だけを見る。
+#
+# 背景(2026-10-03 の実測): 未コミット33件のうち最古は 9/19(2週間)、
+# 7/29〜8/7 の未マージブランチが11本残っていた。件数は常時20〜30件あって変化が
+# 見えないので、件数の通知では気づけなかった。「main に入るまでが完了」のルールを
+# 機械的に守るための行。
+#
+# 平時 0 になるか: なる。区切りごとにコミットしていれば最古は数日以内に収まり、
+# /integrate で合流・破棄すれば未マージも 0 になる。
+# 自動コミット・自動削除はしない(知らせるだけ。ブランチ破棄は破壊的操作)。
+#
+# 追記(2026-10-12): 未マージは本数だけだと「昨日切った1本」と「75日放置の11本」が
+# 同じに見えるので、最古ブランチの日数と worktree の本数も出す。閾値は
+# 「3本以上、または最古が14日以上」。並行作業中の1〜2本の若いブランチでは鳴らない。
+git_oldest=$(q '.git_age.oldest_days'); git_unmerged=$(q '.git_age.unmerged_branches')
+br_oldest=$(q '.git_age.unmerged_oldest_days'); wt_n=$(q '.git_age.worktrees')
+: "${git_oldest:=0}" "${git_unmerged:=0}" "${br_oldest:=0}" "${wt_n:=0}"
+br_hit=0
+{ [ "$git_unmerged" -ge 3 ] || { [ "$git_unmerged" -ge 1 ] && [ "$br_oldest" -ge 14 ]; }; } && br_hit=1
+if [ "$git_oldest" -ge 7 ] || [ "$br_hit" -eq 1 ]; then
+  if nudge_should_emit "git_age" "$(( git_oldest + git_unmerged ))" 1 2; then
+    msg="🕰"
+    [ "$git_oldest" -ge 7 ] && msg="$msg 未コミットの最古が ${git_oldest}日前 → 区切りでコミット。"
+    [ "$br_hit" -eq 1 ] && msg="$msg main 未統合のブランチ ${git_unmerged}本(最古 ${br_oldest}日前 / worktree ${wt_n}本)→ \`/integrate\`"
+    add "$msg"
+    nudge_record "git_age" "$(( git_oldest + git_unmerged ))"
+  fi
+else
+  nudge_reset "git_age"
 fi
 
 # --- 4. ルート直下の規約外ファイル ------------------------------------------

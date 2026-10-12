@@ -86,10 +86,23 @@ vault_bg_run() {
   # サーキットブレーカ: このジョブが連続 $limit 回失敗していたら起動しない。
   # 成功時に当該ジョブの行を消すので、残っている行数 = 連続失敗回数。
   # grep -c は不一致のとき "0" を出して exit 1 なので、|| で握って 0 に倒す。
+  #
+  # ただし開きっぱなしにはしない(半開): 最後の失敗から $cooldown 秒経ったら1回だけ試す。
+  # 失敗すれば行が1つ増えて冷却がやり直しになり、成功すれば行が消えて閉じる。
+  # なぜ(2026-09-27): 「成功で閉じる」のに「開いている間は一度も走らない」ため、
+  # hot-auto が 8/19 の一時的な EPERM(セッション中の claude 更新。再起動で直る)3回で
+  # 開いたまま 38 日間止まっていた。原因が消えても自力で戻れない設計だった。
+  local cooldown="${VAULT_BREAKER_COOLDOWN:-21600}"
   if [ -f "$faillog" ]; then
     local recent
     recent=$(grep -c "\"job\":\"$job\"" "$faillog" 2>/dev/null) || recent=0
-    [ "${recent:-0}" -ge "$limit" ] && return 2
+    if [ "${recent:-0}" -ge "$limit" ]; then
+      local last_ts last_epoch
+      last_ts=$(grep "\"job\":\"$job\"" "$faillog" | tail -n 1 | sed -n 's/.*"ts":"\([^"]*\)".*/\1/p')
+      # ts が読めないときは「今失敗した」扱いにして開いたままに倒す(暴走より停止)
+      last_epoch=$(date -j -f %Y-%m-%dT%H:%M:%S "$last_ts" +%s 2>/dev/null) || last_epoch=$(date +%s)
+      [ $(( $(date +%s) - last_epoch )) -lt "$cooldown" ] && return 2
+    fi
   fi
 
   touch "$lock"
